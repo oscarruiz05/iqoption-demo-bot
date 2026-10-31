@@ -6,7 +6,8 @@ from tempfile import TemporaryDirectory
 import pandas as pd
 import numpy as np
 from assets import (
-    is_connection_error, next_asset_batch, parse_assets, rejection_cooldown_seconds,
+    binary_active_ids, is_connection_error, next_asset_batch, parse_assets,
+    register_missing_assets, rejection_cooldown_seconds,
 )
 from backtest import run_backtest
 from bollinger_reversal import (
@@ -180,6 +181,26 @@ class ConfigTests(unittest.TestCase):
         batch, cursor = next_asset_batch(("A", "B"), 0, 5)
         self.assertEqual(batch, ("A", "B"))
         self.assertEqual(cursor, 0)
+
+    def test_binary_active_ids_read_turbo_and_binary_names(self):
+        init_result = {
+            "turbo": {"actives": {"76": {"name": "front.AUDUSD-OTC"}}},
+            "binary": {"actives": {"86": {"name": "front.AUDCAD-OTC"},
+                                   "76": {"name": "front.AUDUSD-OTC"}}},
+        }
+        self.assertEqual(binary_active_ids(init_result),
+                         {"AUDUSD-OTC": 76, "AUDCAD-OTC": 86})
+        self.assertEqual(binary_active_ids({}), {})
+
+    def test_register_missing_assets_keeps_existing_ids(self):
+        actives = {"AUDCAD-OTC": 86, "AUDUSD": 99}
+        registered, unknown = register_missing_assets(
+            actives, ("AUDCAD-OTC", "AUDUSD", "AUDUSD-OTC", "XYZ-OTC"),
+            {"AUDUSD-OTC": 2111, "AUDCAD-OTC": 1},
+        )
+        self.assertEqual(registered, ["AUDUSD-OTC"])
+        self.assertEqual(unknown, ["XYZ-OTC"])
+        self.assertEqual(actives, {"AUDCAD-OTC": 86, "AUDUSD": 99, "AUDUSD-OTC": 2111})
 
     def test_practice_does_not_require_real_confirmation(self):
         validate_account_mode("PRACTICE", True, False, "", 10, 1)

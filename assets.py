@@ -7,6 +7,36 @@ def parse_assets(value: str) -> tuple[str, ...]:
     return tuple(assets)
 
 
+def binary_active_ids(init_result: dict) -> dict[str, int]:
+    """Name -> active id of every binary/turbo asset in the get_all_init result."""
+    ids = {}
+    for kind in ("turbo", "binary"):
+        for active_id, active in (init_result.get(kind) or {}).get("actives", {}).items():
+            name = str(active.get("name", "")).split(".", 1)[-1]
+            if name:
+                ids.setdefault(name, int(active_id))
+    return ids
+
+
+def register_missing_assets(
+    actives: dict, assets: tuple[str, ...], known_ids: dict[str, int]
+) -> tuple[list[str], list[str]]:
+    """Add configured assets that iqoptionapi's static table lacks (e.g. AUDUSD-OTC).
+
+    Existing ids are never overwritten. Returns (registered, still_unknown).
+    """
+    registered, unknown = [], []
+    for asset in assets:
+        if asset in actives:
+            continue
+        if asset in known_ids:
+            actives[asset] = known_ids[asset]
+            registered.append(asset)
+        else:
+            unknown.append(asset)
+    return registered, unknown
+
+
 def rejection_cooldown_seconds(reason) -> int:
     text = str(reason).lower()
     if "suspended" in text or "not open" in text or "closed" in text:

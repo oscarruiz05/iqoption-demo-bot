@@ -7,8 +7,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import iqoptionapi.constants as OP_code
 from iqoptionapi.stable_api import IQ_Option
-from assets import is_connection_error, next_asset_batch, rejection_cooldown_seconds
+from assets import (
+    binary_active_ids, is_connection_error, next_asset_batch, register_missing_assets,
+    rejection_cooldown_seconds,
+)
 from config import Settings
 from performance import analyze_pnls, format_report, read_trade_pnls
 from orders import (
@@ -210,7 +214,27 @@ def connect(settings):
         raise ConnectionError(f"IQ Option rechazo la conexion: {reason}")
     client.change_balance(settings.account)
     log.info("Conectado a %s | saldo: %.2f", settings.account, client.get_balance())
+    register_configured_assets(client, settings.assets)
     return client
+
+
+def register_configured_assets(client, assets):
+    """Completa la tabla fija de iqoptionapi con los ids que informa IQ Option."""
+    missing = [asset for asset in assets if asset not in OP_code.ACTIVES]
+    if not missing:
+        return
+    try:
+        init_result = (client.get_all_init() or {}).get("result") or {}
+    except Exception as exc:
+        log.warning("No se pudo actualizar la tabla de pares: %s", exc)
+        return
+    registered, unknown = register_missing_assets(
+        OP_code.ACTIVES, tuple(missing), binary_active_ids(init_result)
+    )
+    for asset in registered:
+        log.info("%s | registrado con id %s", asset, OP_code.ACTIVES[asset])
+    if unknown:
+        log.warning("Pares desconocidos para IQ Option; se omitirán: %s", ", ".join(unknown))
 
 
 def connect_with_retry(settings, attempts=5):
@@ -369,6 +393,10 @@ def main():
             status_scans += 1
             for asset in asset_batch:
                 if time.monotonic() < disabled_until[asset]:
+                    continue
+                # Algunas versiones de iqoptionapi entran en un bucle de reconexión
+                # infinito al pedir velas de un par ausente de su tabla.
+                if asset not in OP_code.ACTIVES:
                     continue
                 now = int(time.time())
                 try:
