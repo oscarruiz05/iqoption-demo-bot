@@ -4,6 +4,6 @@ __pycache__/
 *.pyc
 bot.log
 trades.csv
-data/*.csv
+data/
 pending_orders.json
 pending_orders.json.tmp
