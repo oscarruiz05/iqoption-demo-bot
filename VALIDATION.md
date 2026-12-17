@@ -85,3 +85,82 @@ no usados para su confirmación. Solo después de pasar desarrollo y validación
   3. Las rupturas de Bollinger con reingreso en M1 OTC parecen ruido o una continuación
      leve. Habría que probar la hipótesis contraria (a favor de la ruptura) como
      experimento separado y predeclarado.
+
+## 2026-12-17 — Búsqueda de v5 (protocolo registrado ANTES de ejecutar)
+
+Esta sección se escribió y se guardó en git antes de escribir o ejecutar `research_v5.py`.
+No se añadirán variantes ni se moverán umbrales después de ver resultados.
+
+### Datos y división temporal
+
+- Datos: las mismas M1 de 15 pares (2026-10-18 a 2026-12-17) de la evaluación anterior.
+- Cada operación se asigna a un tramo por la fecha UTC de su vela de señal. Los tramos son
+  iguales para todos los pares:
+  - desarrollo: 2026-10-18 a 2026-11-17;
+  - validación: 2026-11-18 a 2026-12-02;
+  - test sellado: 2026-12-03 a 2026-12-17.
+- Los indicadores se calculan sobre la serie continua y solo usan velas cerradas. Así, el
+  calentamiento puede usar velas de un tramo anterior, pero nunca velas futuras.
+- Advertencia de contaminación: la evaluación anterior de freedom_v4 ya mostró resultados
+  agregados de todo el periodo, que incluye el test. Las variantes 1, 4 y 5 derivan de la v4,
+  así que su test no es totalmente virgen.
+
+### Reglas comunes
+
+- Entrada en la apertura de la vela siguiente a la señal. Un empate cuenta como pérdida.
+  Cooldown de 5 velas desde la entrada. Se descarta la señal si faltan velas contiguas entre
+  la señal y el vencimiento.
+- Las variantes 1 a 5 se miden en M1 con vencimientos de 2, 3 y 5 velas. El cooldown y la
+  secuencia de operaciones se calculan por separado para cada vencimiento.
+- Las variantes 6 y 7 usan velas M5 remuestreadas desde M1, con vencimiento de 1 vela M5 y
+  cooldown de 5 velas M5. Solo se usan cubos M5 completos (5 velas M1).
+- Grupos fijos:
+  - todos (15 pares);
+  - mercado abierto: AUDUSD y EURUSD;
+  - OTC cripto/acciones: GOOGLE-OTC, GOOGLE-MSFT-OTC, ONYXCOINUSD-OTC, SHIBUSD-OTC y
+    TRON-OTC;
+  - OTC divisas: los 8 OTC restantes.
+
+### Variantes cerradas
+
+1. **v4 solo mercado abierto:** lógica freedom_v4 sin cambios. Solo pares sin -OTC y entradas
+   de lunes a viernes (UTC). Solo aplica el grupo mercado abierto.
+2. **Continuación de ruptura:** el setup de la v4 en la vela de ruptura incluye la tendencia
+   EMA200, la ruptura del cierre de 0,25-0,60 ATR, RSI10 <= 30 o >= 70 y band walk <= 1.
+   Se opera A FAVOR de la ruptura: una ruptura inferior da `put` y una superior, `call`.
+   La entrada es en la vela siguiente a la ruptura, sin vela de reingreso.
+3. **Rechazo inmediato:** la mecha de la vela perfora la banda (inferior o superior)
+   >= 0,25 ATR, el cierre queda dentro de las bandas y la mecha de ese lado mide >= 50% del
+   rango. Se opera solo a favor de la tendencia EMA200 con la definición de la v4 (cierre
+   del lado de la EMA200, pendiente de 5 velas >= 0,15 ATR y >= 4 de 5 cierres de ese lado).
+   El rechazo inferior en tendencia alcista da `call` y el superior en tendencia bajista,
+   `put`. Se entra en la vela siguiente. No lleva filtro RSI.
+4. **v4 + filtro M5:** v4 sin cambios. Además, el cierre de la última vela M5 cerrada a la
+   hora de entrada (cubo con inicio + 300 s <= entrada) debe estar por encima de la EMA50 M5
+   para `call` y por debajo para `put`. Si falta ese cubo M5, no se opera.
+5. **v4 + filtro de volatilidad:** v4 sin cambios. Solo se opera si el ancho
+   (bb_upper14 - bb_lower14) / ATR14 de la vela setup está entre los percentiles 20 y 80.
+   Esos percentiles se calculan por par con todas las velas M1 de desarrollo.
+6. **trend-v2 en M5:** `trend` sin cambios, con una ventana de 80 velas M5.
+7. **support_channel en M5:** `support_channel` sin cambios, con una ventana de 80 velas M5.
+
+### Combinaciones (total = 59)
+
+- Variante 1: 3 vencimientos × 1 grupo = 3.
+- Variantes 2 a 5: 4 variantes × 3 vencimientos × 4 grupos = 48.
+- Variantes 6 y 7: 2 variantes × 1 vencimiento × 4 grupos = 8.
+
+Con 59 combinaciones y sin corrección, es esperable que alguna parezca positiva por azar
+en desarrollo y validación. Por eso se exige el test sellado.
+
+### Criterio
+
+- Un candidato (variante + vencimiento + grupo) pasa la selección si con payout 0,85 tiene
+  esperanza > 0 en desarrollo Y en validación, con n >= 60 en desarrollo y n >= 30 en
+  validación.
+- Entre los que pasan, solo los 2 con mayor límite inferior Wilson 95% del acierto en
+  validación se evalúan una única vez en el test sellado. El script no calcula métricas de
+  test para ningún otro candidato.
+- El test pasa si, con payout 0,85, la esperanza es > 0 con n >= 30.
+- Si un candidato pasa el test, se implementa en código (en PRACTICE). Aun así, no autoriza
+  REAL ni cambia `IQ_STRATEGY`. Si ninguno pasa, la decisión es "ningún candidato".
