@@ -20,6 +20,7 @@ class BacktestResult:
     report: PerformanceReport
     pnls: tuple[float, ...]
     signal_times: tuple[int, ...]
+    directions: tuple[str, ...] = ()
 
 
 def read_candles(path: Path) -> list[dict]:
@@ -67,6 +68,7 @@ def run_backtest(
 
     pnls: list[float] = []
     signal_times: list[int] = []
+    directions: list[str] = []
     next_allowed_index = 60
     # En i solo existen las velas [0, i); la entrada ocurre en la apertura de i.
     for index in range(60, len(candles)):
@@ -96,11 +98,12 @@ def run_backtest(
         pnl = stake * payout if won else -stake
         pnls.append(pnl)
         signal_times.append(signal.candle_time)
+        directions.append(signal.direction)
         next_allowed_index = index + cooldown_bars
 
     return BacktestResult(
         analyze_pnls(pnls, minimum_trades=minimum_trades, minimum_edge=minimum_edge),
-        tuple(pnls), tuple(signal_times),
+        tuple(pnls), tuple(signal_times), tuple(directions),
     )
 
 

@@ -330,7 +330,19 @@ también guardan `order_delay_seconds` (segundos entre la apertura de la vela de
 entrada y la confirmación de la orden), `reference_open` (la apertura que supone el
 backtest), `entry_price` (cotización de apertura informada por IQ Option) y
 `entry_slippage_atr` (diferencia en ATR; positivo significa una entrada peor que la
-del backtest).
+del backtest). Para resumirlas (media, mediana y p90, y acierto real frente al de
+haber entrado al `reference_open`):
+
+```powershell
+python performance.py trades.csv --strategy freedom_v4 --execution
+```
+
+Para medir la v4 sobre velas nuevas sin reajustarla:
+
+```powershell
+python collect_history.py --assets AUDCAD-OTC,AUDUSD,USDJPY-OTC --timeframe-min 1 --candles 200000 --days 120
+python evaluate_v4.py "data/*_1m.csv" --output-json data/evaluate_v4.json --report data/evaluate_v4.md
+```
 
 ### Soportes y canales (`support_channel`)
 
