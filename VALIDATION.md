@@ -190,3 +190,50 @@ en desarrollo y validación. Por eso se exige el test sellado.
 - Decisión: **ningún candidato**. No se implementa ninguna estrategia nueva y no se cambia
   `IQ_STRATEGY`. REAL sigue bloqueado. El tramo de test (2026-12-03 a 2026-12-17) sigue sin
   usarse para estas variantes.
+
+## 2026-12-17 — Ampliación: análisis de ganadoras (variantes 8a y 8b, registrada ANTES de ejecutar)
+
+Oscar pidió ajustar la estrategia con datos de las operaciones ganadoras. Este paso se añade
+al mismo protocolo después de conocer los resultados de dev/val de las variantes 1 a 7, y se
+registra en git antes de escribir o ejecutar el análisis. Los umbrales salen solo de
+desarrollo, con un procedimiento mecánico fijado aquí.
+
+### Muestra
+
+- Las señales de freedom_v4 (setup + confirmación) cuya vela de señal cae en desarrollo, en
+  los 15 pares. Cada señal se mide con vencimientos de 2, 3 y 5 velas, con su propio
+  cooldown por vencimiento, como en las variantes 1 a 5.
+- Los cortes de terciles (p33,3 y p66,7) se calculan con las señales únicas de desarrollo
+  (par + hora, sin repetir por vencimiento). El acierto por tercil se calcula juntando las
+  operaciones de los tres vencimientos.
+
+### Variables (lista cerrada; "a favor" significa con signo + en la dirección de la operación)
+
+1. `break_atr`: ruptura de la vela setup fuera de la banda, en ATR.
+2. `reentry_atr`: reingreso de la confirmación dentro de la banda, en ATR.
+3. `setup_rsi_extremity`: |RSI10 setup − 50|.
+4. `ema_slope_atr`: pendiente de la EMA200 en 5 velas / ATR, a favor.
+5. `bb_width_atr`: (bb_upper14 − bb_lower14) / ATR de la vela setup.
+6. `setup_body_ratio`: |cierre − apertura| / rango de la vela setup.
+7. `setup_wick_ratio`: mecha del lado de la ruptura / rango de la vela setup (inferior
+   para call, superior para put).
+8. `ema_distance_atr`: (cierre setup − EMA200) / ATR, a favor.
+9. `utc_hour`: hora UTC de la entrada.
+10. `is_otc`: OTC frente a mercado abierto (dos grupos, no terciles).
+11. `prior_move_atr`: (cierre setup − cierre 5 velas antes) / ATR, a favor.
+
+### Regla para construir los filtros
+
+- La diferencia de una variable es el mejor acierto por tercil (o grupo) menos el peor.
+  Las variables se ordenan por esa diferencia. Un empate se resuelve por el orden de la lista.
+- El filtro de una variable **excluye su peor tercil** (o su peor grupo, si es `is_otc`).
+  No se usa "solo el mejor tercil", porque dejaría n < 60 en desarrollo.
+- **8a** = v4 + filtro de la variable nº 1.
+- **8b** = v4 + filtros de las variables nº 1 y nº 2.
+- Ambas se evalúan con vencimientos de 2, 3 y 5 velas y en los 4 grupos fijos: son
+  24 combinaciones más. **Total: 59 + 24 = 83 combinaciones.**
+- Se aplica el mismo criterio de selección (E > 0 a payout 0,85 en desarrollo y validación,
+  con n >= 60 y n >= 30). Los 2 mejores por Wilson en validación entre las 83 combinaciones
+  van al test sellado una sola vez, con el criterio de test ya declarado. Las variantes 1 a 7
+  ya no tienen candidatos. Por tanto, los finalistas solo pueden salir de 8a/8b.
+- Si 8a/8b no pasan, se dirá tal cual. No se moverán umbrales ni se cambiará la regla.
