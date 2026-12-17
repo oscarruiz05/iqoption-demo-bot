@@ -344,6 +344,13 @@ python collect_history.py --assets AUDCAD-OTC,AUDUSD,USDJPY-OTC --timeframe-min 
 python evaluate_v4.py "data/*_1m.csv" --output-json data/evaluate_v4.json --report data/evaluate_v4.md
 ```
 
+Para repetir la búsqueda predeclarada de una v5 (protocolo y resultado en `VALIDATION.md`;
+el test sellado solo se calcula para los finalistas):
+
+```powershell
+python research_v5.py "data/*_1m.csv" --report data/research_v5.md --output-json data/research_v5.json
+```
+
 ### Soportes y canales (`support_channel`)
 
 Esta estrategia busca rebotes, no rupturas. Requiere:
