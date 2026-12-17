@@ -237,3 +237,42 @@ desarrollo, con un procedimiento mecánico fijado aquí.
   van al test sellado una sola vez, con el criterio de test ya declarado. Las variantes 1 a 7
   ya no tienen candidatos. Por tanto, los finalistas solo pueden salir de 8a/8b.
 - Si 8a/8b no pasan, se dirá tal cual. No se moverán umbrales ni se cambiará la regla.
+
+## 2026-12-17 — Resultado del análisis de ganadoras (8a/8b)
+
+- Desarrollo: 130 señales v4 únicas, que dan 390 operaciones (2+3+5 velas).
+- Acierto por tercil (T1 = valores bajos, T3 = altos; operaciones de los tres vencimientos),
+  ordenado por diferencia:
+
+| variable | media ganadoras | media perdedoras | cortes p33/p67 | T1 n / acierto | T2 n / acierto | T3 n / acierto | dif. |
+|---|---:|---:|---|---:|---:|---:|---:|
+| is_otc (abierto / OTC) | 0,891 | 0,970 | — | 27 / 77,8% (abierto) | 363 / 47,1% (OTC) | — | 30,7% |
+| prior_move_atr | -2,370 | -2,610 | -2,834 / -2,095 | 132 / 41,7% | 129 / 44,2% | 129 / 62,0% | 20,3% |
+| ema_slope_atr | 0,279 | 0,294 | 0,203 / 0,284 | 132 / 59,1% | 129 / 38,8% | 129 / 49,6% | 20,3% |
+| setup_rsi_extremity | 23,50 | 23,26 | 21,60 / 23,86 | 132 / 49,2% | 129 / 40,3% | 129 / 58,1% | 17,8% |
+| utc_hour | 12,79 | 12,04 | 9 / 16 | 135 / 50,4% | 126 / 41,3% | 129 / 55,8% | 14,5% |
+| ema_distance_atr | 3,992 | 4,235 | 2,545 / 3,993 | 132 / 55,3% | 129 / 41,9% | 129 / 50,4% | 13,4% |
+| setup_wick_ratio | 0,078 | 0,101 | 0,027 / 0,091 | 132 / 54,5% | 129 / 50,4% | 129 / 42,6% | 11,9% |
+| break_atr | 0,376 | 0,374 | 0,312 / 0,414 | 132 / 44,7% | 129 / 55,8% | 129 / 47,3% | 11,1% |
+| bb_width_atr | 3,994 | 4,013 | 3,436 / 4,273 | 132 / 50,8% | 129 / 44,2% | 129 / 52,7% | 8,5% |
+| reentry_atr | 0,532 | 0,538 | 0,330 / 0,631 | 132 / 49,2% | 129 / 53,5% | 129 / 45,0% | 8,5% |
+| setup_body_ratio | 0,844 | 0,829 | 0,786 / 0,917 | 132 / 46,2% | 129 / 51,9% | 129 / 49,6% | 5,7% |
+
+- Con unas 130 operaciones por tercil, el IC 95% de cada acierto mide unos ±8,5 puntos.
+  Casi todas las diferencias entre terciles caben en el ruido de 11 comparaciones.
+- Reglas mecánicas resultantes:
+  - 8a: excluir OTC, es decir, solo mercado abierto (equivale a la variante 1);
+  - 8b: excluir OTC y el T1 de `prior_move_atr` (caída previa más fuerte que -2,834 ATR a
+    favor).
+- Resultado (payout 0,85):
+  - 8a: n=9 en desarrollo (77,8%, E +0,439) y n=6 en validación (50,0% con 5 velas;
+    33,3% con 2 o 3 velas).
+  - 8b: n=8 en desarrollo (75,0%) y n=4 en validación (25-50%).
+  - En los grupos OTC, n=0 por construcción.
+  - **Ninguna combinación 8a/8b pasa**: no llegan a n >= 60 en desarrollo y la esperanza
+    en validación es negativa en todas.
+- Total probado: **83 combinaciones**. Ninguna pasa desarrollo y validación. El test sellado
+  sigue sin abrirse.
+- Decisión: **ningún candidato**. No se mueven umbrales para rescatar 8a/8b. La gran
+  diferencia de `is_otc` sale de solo 27 operaciones en mercado abierto (9 señales) y no se
+  sostuvo en validación.

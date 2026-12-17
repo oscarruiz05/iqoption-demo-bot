@@ -71,6 +71,8 @@ VARIANTS = {
     "5-v4-filtro-volatilidad": (M1_EXPIRATIONS, GROUPS),
     "6-trend-m5": ((1,), GROUPS),
     "7-support-channel-m5": ((1,), GROUPS),
+    "8a-v4-ganadoras-1": (M1_EXPIRATIONS, GROUPS),
+    "8b-v4-ganadoras-2": (M1_EXPIRATIONS, GROUPS),
 }
 
 
@@ -362,7 +364,143 @@ def evaluate_file(path_text: str) -> dict:
         ]
     # v4 con vencimiento 5 permite contrastar contra evaluate_v4 (run_backtest).
     v4_check = [time for time, _, _ in simulate(candles, v4, 5)]
-    return {"asset": asset, "trades": [asdict(trade) for trade in trades], "v4_check": v4_check}
+    v4_trades = [
+        {"bars": bars, "signal_time": time, "won": won}
+        for bars in M1_EXPIRATIONS for time, _, won in simulate(candles, v4, bars)
+    ]
+    return {
+        "asset": asset, "trades": [asdict(trade) for trade in trades], "v4_check": v4_check,
+        "v4_trades": v4_trades, "v4_features": signal_features(df, asset, v4),
+    }
+
+
+# --- Variantes 8a/8b: análisis de ganadoras (solo desarrollo) ---------------------------
+
+FEATURES = (
+    "break_atr", "reentry_atr", "setup_rsi_extremity", "ema_slope_atr", "bb_width_atr",
+    "setup_body_ratio", "setup_wick_ratio", "ema_distance_atr", "utc_hour", "is_otc",
+    "prior_move_atr",
+)
+CATEGORICAL = {"is_otc"}
+WINNER_VARIANTS = ("8a-v4-ganadoras-1", "8b-v4-ganadoras-2")
+
+
+def signal_features(df: pd.DataFrame, asset: str, signals) -> list[dict]:
+    """Variables cerradas de VALIDATION.md para cada señal v4 (i = confirmación, i-1 = setup)."""
+    o, c = df["open"].to_numpy(float), df["close"].to_numpy(float)
+    lo, hi = df["min"].to_numpy(float), df["max"].to_numpy(float)
+    lower, upper = df["bb_lower14"].to_numpy(float), df["bb_upper14"].to_numpy(float)
+    ema, atr, rsi = (df[k].to_numpy(float) for k in ("ema200", "atr14", "rsi10"))
+    times = df["from"].to_numpy()
+    rows = []
+    for i, direction in signals:
+        s = i - 1
+        sign = 1.0 if direction == "call" else -1.0
+        a = atr[s]
+        candle_range = max(hi[s] - lo[s], 1e-12)
+        if direction == "call":
+            break_atr = (lower[s] - c[s]) / a
+            reentry = (c[i] - lower[i]) / a
+            wick = (min(o[s], c[s]) - lo[s]) / candle_range
+        else:
+            break_atr = (c[s] - upper[s]) / a
+            reentry = (upper[i] - c[i]) / a
+            wick = (hi[s] - max(o[s], c[s])) / candle_range
+        rows.append({
+            "index": int(i), "signal_time": int(times[i]), "direction": direction,
+            "break_atr": float(break_atr),
+            "reentry_atr": float(reentry),
+            "setup_rsi_extremity": float(abs(rsi[s] - 50)),
+            "ema_slope_atr": float(sign * (ema[s] - ema[s - 5]) / a),
+            "bb_width_atr": float((upper[s] - lower[s]) / a),
+            "setup_body_ratio": float(abs(c[s] - o[s]) / candle_range),
+            "setup_wick_ratio": float(wick),
+            "ema_distance_atr": float(sign * (c[s] - ema[s]) / a),
+            "utc_hour": float(datetime.fromtimestamp(int(times[i]) + M1, timezone.utc).hour),
+            "is_otc": 1.0 if asset.upper().endswith("-OTC") else 0.0,
+            "prior_move_atr": float(sign * (c[s] - c[s - 5]) / a),
+        })
+    return rows
+
+
+def bucket_of(feature: str, value: float, cuts: tuple[float, float] | None) -> int:
+    if feature in CATEGORICAL:
+        return int(value)
+    low, high = cuts
+    return 0 if value <= low else 1 if value <= high else 2
+
+
+def winners_analysis(files: list[dict]) -> dict:
+    """Terciles y acierto por tercil con señales de desarrollo; devuelve la regla 8a/8b."""
+    features = {
+        (item["asset"], row["signal_time"]): row
+        for item in files for row in item["v4_features"]
+        if phase_of(row["signal_time"]) == "desarrollo"
+    }
+    dev_trades = [
+        (features[(item["asset"], t["signal_time"])], t["won"], t["bars"])
+        for item in files for t in item["v4_trades"]
+        if (item["asset"], t["signal_time"]) in features
+    ]
+    unique = {id(row): row for row, _, _ in dev_trades}.values()
+    table = []
+    for order, feature in enumerate(FEATURES):
+        cuts = None
+        if feature not in CATEGORICAL:
+            values = np.array([row[feature] for row in unique])
+            cuts = (float(np.percentile(values, 100 / 3)), float(np.percentile(values, 200 / 3)))
+        buckets: dict[int, list[bool]] = {}
+        winners, losers = [], []
+        for row, won, _ in dev_trades:
+            buckets.setdefault(bucket_of(feature, row[feature], cuts), []).append(won)
+            (winners if won else losers).append(row[feature])
+        rates = {k: sum(v) / len(v) for k, v in sorted(buckets.items())}
+        worst = min(rates, key=rates.get)
+        table.append({
+            "feature": feature, "order": order, "cuts": cuts,
+            "mean_winners": float(np.mean(winners)) if winners else float("nan"),
+            "mean_losers": float(np.mean(losers)) if losers else float("nan"),
+            "buckets": {k: {"n": len(v), "win_rate": rates[k]} for k, v in buckets.items()},
+            "spread": max(rates.values()) - min(rates.values()),
+            "worst": worst,
+        })
+    ranked = sorted(table, key=lambda r: (-r["spread"], r["order"]))
+    filters = [
+        {"feature": r["feature"], "cuts": r["cuts"], "exclude": r["worst"]} for r in ranked[:2]
+    ]
+    return {
+        "n_dev_trades": len(dev_trades), "n_dev_signals": len(features),
+        "table": table, "ranking": [r["feature"] for r in ranked],
+        "rules": {WINNER_VARIANTS[0]: filters[:1], WINNER_VARIANTS[1]: filters[:2]},
+    }
+
+
+def apply_rules(feature_rows: list[dict], rules: list[dict]) -> list[tuple[int, str]]:
+    return [
+        (row["index"], row["direction"]) for row in feature_rows
+        if all(
+            bucket_of(rule["feature"], row[rule["feature"]], rule["cuts"]) != rule["exclude"]
+            for rule in rules
+        )
+    ]
+
+
+def evaluate_winner_variants(args: tuple[str, dict]) -> list[dict]:
+    path_text, rules_by_variant = args
+    path = Path(path_text)
+    asset = path.stem.rsplit("_", 1)[0]
+    candles = read_candles(path)
+    df = enrich(candles)
+    rows = signal_features(df, asset, v4_signals(df))
+    trades = []
+    for variant, rules in rules_by_variant.items():
+        signals = apply_rules(rows, rules)
+        for bars in M1_EXPIRATIONS:
+            trades += [
+                asdict(Trade(variant, bars, asset, time, direction, won))
+                for time, direction, won in simulate(candles, signals, bars)
+            ]
+    return trades
 
 
 # --- Selección -------------------------------------------------------------------------
@@ -391,7 +529,7 @@ def passes_selection(dev: dict, val: dict) -> bool:
 
 
 def select(trades: list[Trade]) -> tuple[list[dict], list[dict]]:
-    """Devuelve (filas dev/val de las 59 combinaciones, finalistas con su test)."""
+    """Devuelve (filas dev/val de todas las combinaciones, finalistas con su test)."""
     rows = []
     for variant, bars, group in combinations():
         dev = summarize(members(trades, variant, bars, group, "desarrollo"))
@@ -444,6 +582,36 @@ def build_report(rows: list[dict], finalists: list[dict], v4_match: str) -> str:
     return "\n".join(lines)
 
 
+def winners_report(analysis: dict) -> str:
+    lines = [
+        "## Análisis de ganadoras v4 (solo desarrollo)", "",
+        f"Señales únicas: {analysis['n_dev_signals']}; operaciones (2+3+5 velas): "
+        f"{analysis['n_dev_trades']}.", "",
+        "| variable | media ganadoras | media perdedoras | cortes p33/p67 | T1 n / acierto "
+        "| T2 n / acierto | T3 n / acierto | diferencia |",
+        "|---|---:|---:|---|---:|---:|---:|---:|",
+    ]
+    by_name = {row["feature"]: row for row in analysis["table"]}
+    for feature in analysis["ranking"]:
+        row = by_name[feature]
+        cuts = "OTC=1/abierto=0" if row["cuts"] is None else \
+            f"{row['cuts'][0]:.3f} / {row['cuts'][1]:.3f}"
+        cells = []
+        for key in range(3):
+            stats = row["buckets"].get(key)
+            cells.append("-" if stats is None else f"{stats['n']} / {stats['win_rate']:.1%}")
+        lines.append(
+            f"| {feature} | {row['mean_winners']:.3f} | {row['mean_losers']:.3f} | {cuts} "
+            f"| {' | '.join(cells)} | {row['spread']:.1%} |"
+        )
+    lines += ["", "Reglas derivadas (se excluye el peor tercil/grupo):"]
+    for variant, rules in analysis["rules"].items():
+        text = "; ".join(f"{r['feature']} != T{r['exclude'] + 1}" if r["cuts"] else
+                         f"{r['feature']} != {r['exclude']}" for r in rules)
+        lines.append(f"- {variant}: {text}")
+    return "\n".join(lines)
+
+
 def v4_consistency(files: list[dict], reference_path: Path) -> str:
     if not reference_path.exists():
         return "sin data/evaluate_v4.json"
@@ -472,12 +640,19 @@ def main() -> None:
     })
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         files = list(pool.map(evaluate_file, paths))
+        analysis = winners_analysis(files)
+        extra = list(pool.map(
+            evaluate_winner_variants, [(path, analysis["rules"]) for path in paths],
+        ))
     trades = [Trade(**row) for item in files for row in item["trades"]]
+    trades += [Trade(**row) for chunk in extra for row in chunk]
     rows, finalists = select(trades)
     report = build_report(rows, finalists, v4_consistency(files, Path(args.reference_json)))
+    report += "\n\n" + winners_report(analysis)
     if args.output_json:
         Path(args.output_json).write_text(
-            json.dumps({"rows": rows, "finalists": finalists}, ensure_ascii=False, indent=1),
+            json.dumps({"rows": rows, "finalists": finalists, "winners": analysis},
+                       ensure_ascii=False, indent=1),
             encoding="utf-8",
         )
     if args.report:

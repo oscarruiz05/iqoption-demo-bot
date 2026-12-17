@@ -21,7 +21,7 @@ def candles(count: int, start: int = 0, step: int = 60) -> list[dict]:
 
 class ProtocolTests(unittest.TestCase):
     def test_declared_combination_count(self):
-        self.assertEqual(len(combinations()), 59)
+        self.assertEqual(len(combinations()), 83)
 
     def test_phase_boundaries(self):
         dev_start, val_start, test_start = (phase[1] for phase in PHASES)
@@ -99,6 +99,63 @@ class SimulationTests(unittest.TestCase):
         # Señal en la vela 9 -> entrada 10:00 -> ya está cerrada la M5 que empieza en 300.
         self.assertEqual(m5_filter(rows, [(9, "call")], lookup), [])
         self.assertEqual(m5_filter(rows, [(9, "put")], lookup), [(9, "put")])
+
+
+class WinnersAnalysisTests(unittest.TestCase):
+    def _files(self):
+        dev = PHASES[0][1]
+        files = []
+        for asset, won in (("AUDUSD", True), ("EURUSD-OTC", False)):
+            features, trades = [], []
+            for k in range(30):
+                time = dev + k * 3600 + (0 if asset == "AUDUSD" else 60)
+                row = {name: float(k) for name in research_v5.FEATURES}
+                row.update(index=k, signal_time=time, direction="call",
+                           is_otc=1.0 if asset.endswith("-OTC") else 0.0)
+                features.append(row)
+                trades += [{"bars": b, "signal_time": time, "won": won} for b in (2, 3, 5)]
+            # Señal de validación: no debe entrar en el análisis.
+            features.append(dict(features[0], signal_time=PHASES[1][1], index=99))
+            trades.append({"bars": 2, "signal_time": PHASES[1][1], "won": not won})
+            files.append({"asset": asset, "v4_features": features, "v4_trades": trades})
+        return files
+
+    def test_analysis_uses_development_only_and_ranks_rules(self):
+        analysis = research_v5.winners_analysis(self._files())
+        self.assertEqual(analysis["n_dev_signals"], 60)
+        self.assertEqual(analysis["n_dev_trades"], 180)
+        self.assertEqual(analysis["ranking"][0], "is_otc")
+        self.assertEqual(analysis["rules"]["8a-v4-ganadoras-1"],
+                         [{"feature": "is_otc", "cuts": None, "exclude": 1}])
+        self.assertEqual(len(analysis["rules"]["8b-v4-ganadoras-2"]), 2)
+
+    def test_apply_rules_excludes_worst_bucket(self):
+        rows = [
+            {"index": 1, "direction": "call", "break_atr": 0.2},
+            {"index": 2, "direction": "put", "break_atr": 0.4},
+            {"index": 3, "direction": "call", "break_atr": 0.6},
+        ]
+        rules = [{"feature": "break_atr", "cuts": (0.3, 0.5), "exclude": 1}]
+        self.assertEqual(research_v5.apply_rules(rows, rules), [(1, "call"), (3, "call")])
+
+    def test_signal_features_are_signed_in_trade_direction(self):
+        n = 10
+        df = pd.DataFrame({
+            "from": [i * 60 for i in range(n)],
+            "open": [1.0] * n, "close": [1.0] * n, "min": [0.9] * n, "max": [1.1] * n,
+            "bb_lower14": [0.95] * n, "bb_upper14": [1.05] * n,
+            "ema200": [0.5 + 0.01 * i for i in range(n)], "atr14": [0.1] * n,
+            "rsi10": [25.0] * n,
+        })
+        df.loc[8, ["open", "close", "min"]] = [0.96, 0.93, 0.92]
+        call = research_v5.signal_features(df, "AUDUSD", [(9, "call")])[0]
+        self.assertAlmostEqual(call["break_atr"], 0.2)
+        self.assertAlmostEqual(call["ema_slope_atr"], 0.5)
+        self.assertAlmostEqual(call["setup_rsi_extremity"], 25.0)
+        self.assertEqual(call["is_otc"], 0.0)
+        put = research_v5.signal_features(df, "AUDUSD-OTC", [(9, "put")])[0]
+        self.assertAlmostEqual(put["ema_slope_atr"], -0.5)
+        self.assertEqual(put["is_otc"], 1.0)
 
 
 class VariantTests(unittest.TestCase):
