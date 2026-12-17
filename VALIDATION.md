@@ -164,3 +164,29 @@ en desarrollo y validación. Por eso se exige el test sellado.
 - El test pasa si, con payout 0,85, la esperanza es > 0 con n >= 30.
 - Si un candidato pasa el test, se implementa en código (en PRACTICE). Aun así, no autoriza
   REAL ni cambia `IQ_STRATEGY`. Si ninguno pasa, la decisión es "ningún candidato".
+
+## 2026-12-17 — Resultado de la búsqueda v5
+
+- Script: `research_v5.py`, que calcula las señales M1 de forma vectorizada. Para comprobarlo,
+  la v4 vectorizada con vencimiento de 5 velas reproduce exactamente las 273 señales de
+  `run_backtest` (`evaluate_v4.py`).
+- Se probaron 59 combinaciones (variante × vencimiento × grupo). **Ninguna pasa la selección.**
+  Ninguna tiene esperanza > 0 en desarrollo y validación a la vez con n >= 60 y n >= 30.
+  Por eso **el test sellado no se abrió** para ninguna combinación.
+- Las más cercanas (payout 0,85, equilibrio 54,05%):
+
+| combinación | n dev | acierto dev | E dev | n val | acierto val | E val | motivo |
+|---|---:|---:|---:|---:|---:|---:|---|
+| 4 v4+M5, 2 o 3 velas, OTC cripto/acciones | 43 | 58,14% | +0,076 | 28 | 57,14% | +0,057 | n insuficiente |
+| 2 continuación, 5 velas, OTC divisas | 190 | 54,74% | +0,013 | 77 | 44,16% | -0,183 | val negativa |
+| 7 support_channel M5, mercado abierto | 71 | 56,34% | +0,042 | 36 | 41,67% | -0,229 | val negativa |
+| 6 trend M5, OTC divisas | 72 | 52,78% | -0,024 | 27 | 62,96% | +0,165 | dev negativa, n val |
+| 3 rechazo, 5 velas, mercado abierto | 279 | 49,46% | -0,085 | 151 | 54,97% | +0,017 | dev negativa |
+| 1 v4 mercado abierto, 5 velas | 9 | 77,78% | +0,439 | 6 | 50,00% | -0,075 | n muy pequeño |
+
+- Las familias con muestra grande quedan claramente bajo el equilibrio. Rechazo inmediato
+  logra 48-51% con n ≈ 2.860 en desarrollo y continuación de ruptura, 49-53% con n = 341.
+  Una v4 restringida (variantes 1, 4 y 5) deja muy pocas operaciones por mes.
+- Decisión: **ningún candidato**. No se implementa ninguna estrategia nueva y no se cambia
+  `IQ_STRATEGY`. REAL sigue bloqueado. El tramo de test (2026-12-03 a 2026-12-17) sigue sin
+  usarse para estas variantes.
